@@ -1,0 +1,394 @@
+diff --git a/index.html b/index.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..61fbeb64a084fd957f9a8b96daef8e1b6e3dd5a5
+--- /dev/null
++++ b/index.html
+@@ -0,0 +1,388 @@
++<!doctype html>
++<html lang="pt-BR">
++<head>
++  <meta charset="UTF-8" />
++  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
++  <title>Mini Tetris</title>
++  <style>
++    :root {
++      color-scheme: dark;
++      --bg: #0f172a;
++      --panel: #111827;
++      --grid: #1f2937;
++      --text: #e5e7eb;
++      --accent: #22d3ee;
++    }
++
++    * { box-sizing: border-box; }
++
++    body {
++      margin: 0;
++      min-height: 100vh;
++      display: grid;
++      place-items: center;
++      background: radial-gradient(circle at top, #1e293b, var(--bg));
++      color: var(--text);
++      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
++    }
++
++    .wrap {
++      display: flex;
++      gap: 18px;
++      padding: 16px;
++      border: 1px solid #334155;
++      border-radius: 14px;
++      background: color-mix(in hsl, var(--panel), black 10%);
++      box-shadow: 0 18px 35px rgba(0, 0, 0, 0.35);
++    }
++
++    canvas {
++      background: linear-gradient(#0b1020, #0b1222);
++      border: 2px solid #334155;
++      border-radius: 8px;
++      image-rendering: pixelated;
++    }
++
++    .hud {
++      min-width: 190px;
++      display: flex;
++      flex-direction: column;
++      gap: 12px;
++    }
++
++    .card {
++      background: #0b1220;
++      border: 1px solid #334155;
++      border-radius: 10px;
++      padding: 10px 12px;
++    }
++
++    h1 {
++      margin: 0;
++      font-size: 1.1rem;
++      color: var(--accent);
++      letter-spacing: 0.3px;
++    }
++
++    .label {
++      font-size: 0.82rem;
++      text-transform: uppercase;
++      letter-spacing: 0.08em;
++      color: #94a3b8;
++      margin-bottom: 4px;
++    }
++
++    .value {
++      font-size: 1.4rem;
++      font-weight: 700;
++    }
++
++    .controls {
++      font-size: 0.86rem;
++      line-height: 1.45;
++      color: #cbd5e1;
++    }
++
++    .overlay {
++      position: absolute;
++      inset: 0;
++      display: grid;
++      place-items: center;
++      pointer-events: none;
++      font-weight: 700;
++      text-align: center;
++      text-shadow: 0 2px 8px #000;
++      opacity: 0;
++      transition: opacity .25s;
++    }
++
++    .stage {
++      position: relative;
++    }
++
++    .show {
++      opacity: 1;
++    }
++
++    kbd {
++      background: #1e293b;
++      border: 1px solid #475569;
++      border-bottom-width: 2px;
++      border-radius: 5px;
++      padding: 1px 6px;
++      font-size: 0.75rem;
++    }
++  </style>
++</head>
++<body>
++  <div class="wrap">
++    <div class="stage">
++      <canvas id="game" width="300" height="600" aria-label="Tabuleiro de Tetris"></canvas>
++      <div class="overlay" id="overlay"></div>
++    </div>
++
++    <aside class="hud">
++      <h1>Mini Tetris</h1>
++      <div class="card">
++        <div class="label">Pontuação</div>
++        <div class="value" id="score">0</div>
++      </div>
++      <div class="card controls">
++        <div><kbd>←</kbd> / <kbd>→</kbd> mover</div>
++        <div><kbd>↓</kbd> queda rápida</div>
++        <div><kbd>↑</kbd> ou <kbd>Espaço</kbd> rotacionar</div>
++        <div><kbd>R</kbd> reiniciar após game over</div>
++      </div>
++    </aside>
++  </div>
++
++  <script>
++    const canvas = document.getElementById('game');
++    const ctx = canvas.getContext('2d');
++    const scoreEl = document.getElementById('score');
++    const overlay = document.getElementById('overlay');
++
++    const COLS = 10;
++    const ROWS = 20;
++    const BLOCK = canvas.width / COLS;
++    const EMPTY = 0;
++
++    const COLORS = {
++      1: '#38bdf8', // I
++      2: '#f472b6', // T
++      3: '#f59e0b', // L
++      4: '#60a5fa', // J
++      5: '#4ade80', // S
++      6: '#f87171', // Z
++      7: '#facc15', // O
++    };
++
++    const SHAPES = {
++      I: [[1,1,1,1]],
++      T: [[0,2,0],[2,2,2]],
++      L: [[0,0,3],[3,3,3]],
++      J: [[4,0,0],[4,4,4]],
++      S: [[0,5,5],[5,5,0]],
++      Z: [[6,6,0],[0,6,6]],
++      O: [[7,7],[7,7]],
++    };
++
++    const KEYS = Object.keys(SHAPES);
++
++    let board;
++    let piece;
++    let score;
++    let dropCounter;
++    let dropInterval;
++    let lastTime;
++    let gameOver;
++
++    function createBoard() {
++      return Array.from({ length: ROWS }, () => Array(COLS).fill(EMPTY));
++    }
++
++    function randomPiece() {
++      const key = KEYS[Math.floor(Math.random() * KEYS.length)];
++      const shape = SHAPES[key].map(row => [...row]);
++      return {
++        matrix: shape,
++        x: Math.floor((COLS - shape[0].length) / 2),
++        y: 0,
++      };
++    }
++
++    function drawCell(x, y, value) {
++      if (!value) return;
++      ctx.fillStyle = COLORS[value];
++      ctx.fillRect(x * BLOCK, y * BLOCK, BLOCK, BLOCK);
++      ctx.strokeStyle = 'rgba(15, 23, 42, .75)';
++      ctx.lineWidth = 2;
++      ctx.strokeRect(x * BLOCK + 1, y * BLOCK + 1, BLOCK - 2, BLOCK - 2);
++    }
++
++    function drawGrid() {
++      ctx.strokeStyle = '#1f2937';
++      ctx.lineWidth = 1;
++      for (let x = 0; x <= COLS; x++) {
++        ctx.beginPath();
++        ctx.moveTo(x * BLOCK, 0);
++        ctx.lineTo(x * BLOCK, canvas.height);
++        ctx.stroke();
++      }
++      for (let y = 0; y <= ROWS; y++) {
++        ctx.beginPath();
++        ctx.moveTo(0, y * BLOCK);
++        ctx.lineTo(canvas.width, y * BLOCK);
++        ctx.stroke();
++      }
++    }
++
++    function drawMatrix(matrix, offsetX, offsetY) {
++      for (let y = 0; y < matrix.length; y++) {
++        for (let x = 0; x < matrix[y].length; x++) {
++          drawCell(x + offsetX, y + offsetY, matrix[y][x]);
++        }
++      }
++    }
++
++    function draw() {
++      ctx.clearRect(0, 0, canvas.width, canvas.height);
++      drawGrid();
++      drawMatrix(board, 0, 0);
++      drawMatrix(piece.matrix, piece.x, piece.y);
++    }
++
++    function collide(testPiece = piece) {
++      const { matrix, x: px, y: py } = testPiece;
++      for (let y = 0; y < matrix.length; y++) {
++        for (let x = 0; x < matrix[y].length; x++) {
++          if (!matrix[y][x]) continue;
++          const boardY = py + y;
++          const boardX = px + x;
++          if (boardX < 0 || boardX >= COLS || boardY >= ROWS) return true;
++          if (boardY >= 0 && board[boardY][boardX] !== EMPTY) return true;
++        }
++      }
++      return false;
++    }
++
++    function merge() {
++      piece.matrix.forEach((row, y) => {
++        row.forEach((value, x) => {
++          if (value) {
++            board[piece.y + y][piece.x + x] = value;
++          }
++        });
++      });
++    }
++
++    function clearLines() {
++      let lines = 0;
++      for (let y = ROWS - 1; y >= 0; y--) {
++        if (board[y].every(value => value !== EMPTY)) {
++          board.splice(y, 1);
++          board.unshift(Array(COLS).fill(EMPTY));
++          lines++;
++          y++;
++        }
++      }
++
++      if (lines > 0) {
++        const points = [0, 100, 300, 500, 800];
++        score += points[lines] || lines * 250;
++        scoreEl.textContent = score;
++        dropInterval = Math.max(140, 700 - Math.floor(score / 300) * 35);
++      }
++    }
++
++    function rotate(matrix) {
++      const rows = matrix.length;
++      const cols = matrix[0].length;
++      const result = Array.from({ length: cols }, () => Array(rows).fill(0));
++      for (let y = 0; y < rows; y++) {
++        for (let x = 0; x < cols; x++) {
++          result[x][rows - 1 - y] = matrix[y][x];
++        }
++      }
++      return result;
++    }
++
++    function move(dir) {
++      piece.x += dir;
++      if (collide()) piece.x -= dir;
++    }
++
++    function drop() {
++      piece.y++;
++      if (collide()) {
++        piece.y--;
++        merge();
++        clearLines();
++        spawn();
++      }
++      dropCounter = 0;
++    }
++
++    function hardRotate() {
++      const prev = piece.matrix;
++      piece.matrix = rotate(piece.matrix);
++      const originalX = piece.x;
++      let kick = 1;
++      while (collide()) {
++        piece.x += kick;
++        kick = -(kick + (kick > 0 ? 1 : -1));
++        if (Math.abs(kick) > piece.matrix[0].length) {
++          piece.matrix = prev;
++          piece.x = originalX;
++          return;
++        }
++      }
++    }
++
++    function spawn() {
++      piece = randomPiece();
++      if (collide()) {
++        gameOver = true;
++        overlay.textContent = `GAME OVER\nPontuação: ${score}\nPressione R para reiniciar`;
++        overlay.classList.add('show');
++      }
++    }
++
++    function restart() {
++      board = createBoard();
++      score = 0;
++      scoreEl.textContent = score;
++      dropCounter = 0;
++      dropInterval = 700;
++      lastTime = 0;
++      gameOver = false;
++      overlay.classList.remove('show');
++      overlay.textContent = '';
++      spawn();
++      draw();
++      requestAnimationFrame(update);
++    }
++
++    function update(time = 0) {
++      if (gameOver) return;
++      const delta = time - lastTime;
++      lastTime = time;
++      dropCounter += delta;
++
++      if (dropCounter > dropInterval) drop();
++
++      draw();
++      requestAnimationFrame(update);
++    }
++
++    document.addEventListener('keydown', (event) => {
++      if (event.key.toLowerCase() === 'r' && gameOver) {
++        restart();
++        return;
++      }
++      if (gameOver) return;
++
++      switch (event.key) {
++        case 'ArrowLeft':
++          move(-1);
++          break;
++        case 'ArrowRight':
++          move(1);
++          break;
++        case 'ArrowDown':
++          drop();
++          break;
++        case 'ArrowUp':
++        case ' ':
++          hardRotate();
++          break;
++        default:
++          return;
++      }
++      draw();
++    });
++
++    restart();
++  </script>
++</body>
++</html>
